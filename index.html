@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FPL Daily Price Tracker</title>
+<style>
+  :root {
+    --surface-0: #f6f6f4; --surface-1: #ffffff; --line: #e4e4e0; --grid: #efefef;
+    --text-primary: #191919; --text-secondary: #666666;
+    --series-1: #257de0; --good: #008a17; --critical: #dc3c3d;
+    --hover: #f1f5fb;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --surface-0: #111111; --surface-1: #191919; --line: #2c2c2c; --grid: #262626;
+      --text-primary: #efefef; --text-secondary: #9c9c9c;
+      --series-1: #338ced; --good: #0aac23; --critical: #eb6263;
+      --hover: #1f2733;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--surface-0); color: var(--text-primary);
+         font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; padding: 32px 20px 64px; }
+  header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 20px; }
+  h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
+  h2 { font-size: 15px; margin: 0 0 12px; }
+  .muted { color: var(--text-secondary); }
+  .card { background: var(--surface-1); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .tile .label { font-size: 12px; color: var(--text-secondary); }
+  .tile .value { font-size: 28px; font-weight: 650; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .tile .sub { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
+  .filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+  input, select { font: inherit; color: var(--text-primary); background: var(--surface-1);
+                  border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; }
+  input { flex: 1 1 220px; }
+  .grid2 { display: grid; grid-template-columns: 1.6fr 1fr; gap: 16px; margin-bottom: 16px; }
+  @media (max-width: 820px) { .grid2 { grid-template-columns: 1fr; } }
+  #chart { width: 100%; height: 260px; display: block; }
+  .tooltip { position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--line);
+             border-radius: 8px; padding: 6px 9px; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.12); display: none; white-space: nowrap; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); }
+  th { font-size: 12px; font-weight: 600; color: var(--text-secondary); cursor: pointer; user-select: none; white-space: nowrap; }
+  th.num, td.num { text-align: right; }
+  tbody tr { cursor: pointer; }
+  tbody tr:hover, tbody tr.sel { background: var(--hover); }
+  .up { color: var(--good); } .down { color: var(--critical); }
+  .scroll { max-height: 520px; overflow: auto; }
+  .empty { padding: 24px 0; text-align: center; color: var(--text-secondary); }
+  footer { margin-top: 20px; font-size: 12px; color: var(--text-secondary); }
+  a { color: var(--series-1); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>FPL Daily Price Tracker</h1>
+      <div class="muted">Fantasy Premier League prices, ownership and form, collected once a day</div>
+    </div>
+    <div class="muted" id="updated">Loading…</div>
+  </header>
+
+  <section class="tiles">
+    <div class="card tile"><div class="label">Players tracked</div><div class="value" id="k-players">–</div><div class="sub" id="k-days">–</div></div>
+    <div class="card tile"><div class="label">Price rises since last snapshot</div><div class="value up" id="k-rises">–</div><div class="sub" id="k-rises-sub">&nbsp;</div></div>
+    <div class="card tile"><div class="label">Price falls since last snapshot</div><div class="value down" id="k-falls">–</div><div class="sub" id="k-falls-sub">&nbsp;</div></div>
+    <div class="card tile"><div class="label">Most selected</div><div class="value" id="k-top">–</div><div class="sub" id="k-top-sub">&nbsp;</div></div>
+  </section>
+
+  <section class="filters">
+    <input id="q" type="search" placeholder="Search player or team…" aria-label="Search players">
+    <select id="pos" aria-label="Position"><option value="">All positions</option><option>GKP</option><option>DEF</option><option>MID</option><option>FWD</option></select>
+    <select id="team" aria-label="Team"><option value="">All teams</option></select>
+  </section>
+
+  <section class="grid2">
+    <div class="card" style="position:relative">
+      <h2 id="chart-title">Price history</h2>
+      <svg id="chart" role="img" aria-label="Price history chart"></svg>
+      <div class="tooltip" id="tip"></div>
+      <div class="muted" id="chart-note" style="font-size:12px;margin-top:6px"></div>
+    </div>
+    <div class="card">
+      <h2>Biggest movers since last snapshot</h2>
+      <table><thead><tr><th>Player</th><th>Team</th><th class="num">Price</th><th class="num">Change</th></tr></thead>
+      <tbody id="movers"></tbody></table>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>All players <span class="muted" id="count" style="font-weight:400"></span></h2>
+    <div class="scroll">
+      <table>
+        <thead><tr>
+          <th data-k="name">Player</th><th data-k="team">Team</th><th data-k="pos">Pos</th>
+          <th class="num" data-k="price">Price £m</th><th class="num" data-k="delta">Δ price</th>
+          <th class="num" data-k="selected">Selected %</th><th class="num" data-k="form">Form</th><th class="num" data-k="points">Points</th>
+        </tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <footer>Data: Fantasy Premier League public API, scraped daily by GitHub Actions. Source on <a href="https://github.com/haofanwang06/fpl-scraper">GitHub</a>.</footer>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const fmt = n => n.toFixed(1);
+let players = [], hist = new Map(), dates = [], sortKey = "selected", sortDir = -1, selectedId = null;
+
+function parseCSV(text) {
+  const [head, ...lines] = text.trim().split(/\r?\n/);
+  const cols = head.split(",");
+  return lines.map(l => { const v = l.split(","), o = {}; cols.forEach((c, i) => o[c] = v[i]); return o; });
+}
+
+async function load() {
+  const bust = "?t=" + Date.now();
+  const [pj, hc] = await Promise.all([
+    fetch("data/players.json" + bust).then(r => { if (!r.ok) throw new Error("no data yet"); return r.json(); }),
+    fetch("data/history.csv" + bust).then(r => r.ok ? r.text() : "date,id,price,selected,form,points")
+  ]);
+  const rows = parseCSV(hc);
+  dates = [...new Set(rows.map(r => r.date))].sort();
+  for (const r of rows) {
+    if (!hist.has(+r.id)) hist.set(+r.id, []);
+    hist.get(+r.id).push({ date: r.date, price: +r.price });
+  }
+  hist.forEach(a => a.sort((x, y) => x.date < y.date ? -1 : 1));
+  const prevDate = dates.length > 1 ? dates[dates.length - 2] : null;
+  players = pj.players.map(p => {
+    const h = hist.get(p.id) || [];
+    const prev = prevDate ? h.find(x => x.date === prevDate) : null;
+    return { ...p, delta: prev ? +(p.price - prev.price).toFixed(1) : 0 };
+  });
+
+  $("updated").textContent = "Last updated " + new Date(pj.updated).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
+  $("k-players").textContent = players.length;
+  $("k-days").textContent = dates.length + (dates.length === 1 ? " day of history so far" : " days of history");
+  const rises = players.filter(p => p.delta > 0), falls = players.filter(p => p.delta < 0);
+  $("k-rises").textContent = prevDate ? "▲ " + rises.length : "–";
+  $("k-falls").textContent = prevDate ? "▼ " + falls.length : "–";
+  $("k-rises-sub").textContent = $("k-falls-sub").textContent = prevDate ? "vs " + prevDate : "Needs a second day of data";
+  const top = [...players].sort((a, b) => b.selected - a.selected)[0];
+  $("k-top").textContent = top.name;
+  $("k-top-sub").textContent = `${top.selected}% of managers · £${fmt(top.price)}m`;
+
+  [...new Set(players.map(p => p.team))].sort().forEach(t => $("team").add(new Option(t, t)));
+  selectedId = top.id;
+  render();
+}
+
+function filtered() {
+  const q = $("q").value.trim().toLowerCase(), pos = $("pos").value, team = $("team").value;
+  return players.filter(p => (!pos || p.pos === pos) && (!team || p.team === team) &&
+    (!q || p.name.toLowerCase().includes(q) || p.full_name.toLowerCase().includes(q) || p.team.toLowerCase().includes(q)));
+}
+
+function deltaCell(d) {
+  if (!d) return `<span class="muted">–</span>`;
+  return d > 0 ? `<span class="up">▲ ${fmt(d)}</span>` : `<span class="down">▼ ${fmt(-d)}</span>`;
+}
+
+function render() {
+  const list = filtered().sort((a, b) => {
+    const x = a[sortKey], y = b[sortKey];
+    return (typeof x === "string" ? x.localeCompare(y) : x - y) * sortDir;
+  });
+  $("count").textContent = `(${list.length})`;
+  $("rows").innerHTML = list.map(p => `<tr data-id="${p.id}" class="${p.id === selectedId ? "sel" : ""}">
+    <td>${p.name}</td><td>${p.team}</td><td>${p.pos}</td><td class="num">${fmt(p.price)}</td>
+    <td class="num">${deltaCell(p.delta)}</td><td class="num">${p.selected.toFixed(1)}</td>
+    <td class="num">${fmt(p.form)}</td><td class="num">${p.points}</td></tr>`).join("") ||
+    `<tr><td colspan="8" class="empty">No players match</td></tr>`;
+
+  const movers = list.filter(p => p.delta).sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta) || b.selected - a.selected).slice(0, 10);
+  $("movers").innerHTML = movers.length ? movers.map(p => `<tr data-id="${p.id}"><td>${p.name}</td><td>${p.team}</td>
+    <td class="num">${fmt(p.price)}</td><td class="num">${deltaCell(p.delta)}</td></tr>`).join("")
+    : `<tr><td colspan="4" class="empty">${dates.length > 1 ? "No price changes in this view" : "Price changes appear after the second daily run"}</td></tr>`;
+  drawChart();
+}
+
+function drawChart() {
+  const svg = $("chart"), p = players.find(x => x.id === selectedId);
+  const W = svg.clientWidth || 600, H = 260, m = { l: 44, r: 14, t: 10, b: 28 };
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  if (!p) { svg.innerHTML = ""; return; }
+  $("chart-title").textContent = `Price history: ${p.full_name} (${p.team}, ${p.pos})`;
+  const h = hist.get(p.id) || [];
+  $("chart-note").textContent = h.length < 2 ? "One data point so far: the line builds as the scraper runs each day. Click any player to switch." : "Click any player in the tables to switch.";
+  const ps = h.map(d => d.price);
+  let lo = Math.min(...ps), hi = Math.max(...ps);
+  lo = Math.floor((lo - 0.2) * 2) / 2; hi = Math.ceil((hi + 0.2) * 2) / 2;
+  const x = i => h.length === 1 ? m.l + (W - m.l - m.r) / 2 : m.l + i * (W - m.l - m.r) / (h.length - 1);
+  const y = v => m.t + (hi - v) / (hi - lo) * (H - m.t - m.b);
+  const css = getComputedStyle(document.documentElement), c = k => css.getPropertyValue(k).trim();
+  let g = "";
+  const step = (hi - lo) <= 2 ? 0.5 : 1;
+  for (let v = lo; v <= hi + 1e-9; v += step)
+    g += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}" stroke="${c("--grid")}"/>
+          <text x="${m.l - 8}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="${c("--text-secondary")}">£${v.toFixed(1)}</text>`;
+  const ticks = h.length <= 6 ? h.map((_, i) => i) : [0, Math.floor((h.length - 1) / 2), h.length - 1];
+  ticks.forEach(i => g += `<text x="${x(i)}" y="${H - 8}" text-anchor="middle" font-size="11" fill="${c("--text-secondary")}">${h[i].date.slice(5)}</text>`);
+  const path = h.map((d, i) => `${i ? "L" : "M"}${x(i)},${y(d.price)}`).join("");
+  g += `<path d="${path}" fill="none" stroke="${c("--series-1")}" stroke-width="2" stroke-linejoin="round"/>`;
+  const last = h[h.length - 1];
+  g += `<circle cx="${x(h.length - 1)}" cy="${y(last.price)}" r="4.5" fill="${c("--series-1")}" stroke="${c("--surface-1")}" stroke-width="2"/>`;
+  g += `<line id="xh" y1="${m.t}" y2="${H - m.b}" stroke="${c("--text-secondary")}" stroke-dasharray="3 3" visibility="hidden"/>
+        <circle id="hd" r="4.5" fill="${c("--series-1")}" stroke="${c("--surface-1")}" stroke-width="2" visibility="hidden"/>
+        <rect x="${m.l}" y="${m.t}" width="${W - m.l - m.r}" height="${H - m.t - m.b}" fill="transparent" id="hit"/>`;
+  svg.innerHTML = g;
+  const tip = $("tip"), hit = svg.querySelector("#hit"), xh = svg.querySelector("#xh"), hd = svg.querySelector("#hd");
+  hit.onmousemove = e => {
+    const r = svg.getBoundingClientRect(), mx = (e.clientX - r.left) * W / r.width;
+    let i = 0, best = Infinity; h.forEach((_, j) => { const d = Math.abs(x(j) - mx); if (d < best) { best = d; i = j; } });
+    xh.setAttribute("x1", x(i)); xh.setAttribute("x2", x(i)); xh.setAttribute("visibility", "visible");
+    hd.setAttribute("cx", x(i)); hd.setAttribute("cy", y(h[i].price)); hd.setAttribute("visibility", "visible");
+    tip.innerHTML = `<strong>${h[i].date}</strong><br>£${fmt(h[i].price)}m`;
+    tip.style.display = "block";
+    const cr = svg.parentElement.getBoundingClientRect();
+    tip.style.left = (r.left - cr.left + x(i) * r.width / W + 12) + "px";
+    tip.style.top = (r.top - cr.top + y(h[i].price) * r.height / H - 40) + "px";
+  };
+  hit.onmouseleave = () => { tip.style.display = "none"; xh.setAttribute("visibility", "hidden"); hd.setAttribute("visibility", "hidden"); };
+}
+
+document.addEventListener("click", e => {
+  const tr = e.target.closest("tbody tr[data-id]");
+  if (tr) { selectedId = +tr.dataset.id; render(); return; }
+  const th = e.target.closest("th[data-k]");
+  if (th) { const k = th.dataset.k; sortDir = k === sortKey ? -sortDir : (["name", "team", "pos"].includes(k) ? 1 : -1); sortKey = k; render(); }
+});
+["q", "pos", "team"].forEach(id => $(id).addEventListener("input", render));
+window.addEventListener("resize", drawChart);
+load().catch(err => { $("updated").textContent = "No data yet: the first scraper run hasn't finished."; console.error(err); });
+</script>
+</body>
+</html>
